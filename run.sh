@@ -6,9 +6,11 @@ set -e
 
 RUNNER_IMAGE="$1"
 GITLAB_URL="$2"
-GITLAB_TOKEN="$3"
+GITLAB_TOKEN="${3:-$GITLAB_TOKEN}"
 RUNNER_TAGS="${4:-docker,linux}"
 RUNNER_COUNT="${5}"
+RUNNER_EXECUTOR="${RUNNER_EXECUTOR:-docker}"
+RUNNER_DOCKER_IMAGE="${RUNNER_DOCKER_IMAGE:-alpine:latest}"
 
 USAGE_HELP="Usage: $0 <RUNNER_IMAGE> <GITLAB_URL> <GITLAB_TOKEN> [RUNNER_TAGS] [RUNNER_COUNT]
 
@@ -49,8 +51,8 @@ if [ -z "$GITLAB_TOKEN" ]; then
   exit 1
 fi
 
-# Validate GitLab URL format
-if [[ ! "$GITLAB_URL" =~ ^https?://[^/]+/?$ ]]; then
+# Validate GitLab URL format (supports root domain and subpath installations)
+if [[ ! "$GITLAB_URL" =~ ^https?://[^/]+(/[^[:space:]]*)?$ ]]; then
   echo "Error: Invalid GITLAB_URL format. Must be https://gitlab.com or https://gitlab.example.com"
   exit 1
 fi
@@ -85,9 +87,9 @@ for R in $(seq 1 "$RUNNER_COUNT"); do
   DATA_DIR="/mnt/gitlab-runner${R}/data"
   CONTAINER_NAME="gitlab-runner-$R"
   
-  # Create config and data directories
-  sudo mkdir -p "$CONFIG_DIR"
-  sudo mkdir -p "$DATA_DIR"
+  # Create config and data directories with permissions usable by the non-root runner user
+  sudo mkdir -p "$CONFIG_DIR" "$DATA_DIR"
+  sudo chmod 0777 "$CONFIG_DIR" "$DATA_DIR"
   
   echo "Starting runner $R/$RUNNER_COUNT: $RUNNER_NAME"
   
@@ -111,12 +113,12 @@ for R in $(seq 1 "$RUNNER_COUNT"); do
     -e GITLAB_TOKEN="$GITLAB_TOKEN" \
     -e RUNNER_NAME="$RUNNER_NAME" \
     -e RUNNER_TAGS="$RUNNER_TAGS" \
-    -e RUNNER_EXECUTOR="docker" \
-    -e RUNNER_DOCKER_IMAGE="alpine:latest" \
+    -e RUNNER_EXECUTOR="$RUNNER_EXECUTOR" \
+    -e RUNNER_DOCKER_IMAGE="$RUNNER_DOCKER_IMAGE" \
     -e RUNNER_RUN_UNTAGGED="false" \
     -e RUNNER_LOCKED="false" \
     -e RUNNER_ACCESS_LEVEL="not_protected" \
-    -v "$CONFIG_DIR":/etc/gitlab-runner \
+    -v "$CONFIG_DIR":/home/runner/.gitlab-runner \
     -v "$DATA_DIR":/runner \
     -v "$DOCKER_SOCK_PATH":/var/run/docker.sock \
     --restart unless-stopped \

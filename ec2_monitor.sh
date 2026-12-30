@@ -5,14 +5,23 @@ set -e
 # Monitors EC2 spot instance termination notices
 # Reference: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/spot-instance-termination-notices.html
 
+TOKEN_ENDPOINT='http://169.254.169.254/latest/api/token'
 METADATA_ENDPOINT='http://169.254.169.254/latest/meta-data/spot/instance-action'
 STOP_SCRIPT='/opt/stop.sh'
 
 echo "Checking for EC2 spot instance termination notice..."
 
+# Acquire IMDSv2 session token (falls back to IMDSv1 if unavailable)
+IMDS_TOKEN=$(curl -sf -X PUT "$TOKEN_ENDPOINT" \
+  -H "X-aws-ec2-metadata-token-ttl-seconds: 60" 2>/dev/null || echo "")
+
 # Query EC2 Instance Metadata Service for spot termination notice
 # Returns HTTP 404 if no termination notice is present
-RESPONSE=$(curl -sf "$METADATA_ENDPOINT" 2>/dev/null || echo "")
+if [ -n "$IMDS_TOKEN" ]; then
+  RESPONSE=$(curl -sf -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" "$METADATA_ENDPOINT" 2>/dev/null || echo "")
+else
+  RESPONSE=$(curl -sf "$METADATA_ENDPOINT" 2>/dev/null || echo "")
+fi
 
 # Check if termination notice exists
 if [ -n "$RESPONSE" ]; then
