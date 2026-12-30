@@ -5,20 +5,22 @@ on:
     branches: [ main ]
     paths:
       - 'Dockerfile'
-      - 'run.sh'
+      - '.dockerignore'
+      - 'start.sh'
       - 'test-tools.sh'
       - '.github/workflows/docker-image.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'Dockerfile'
-      - 'run.sh'
+      - '.dockerignore'
+      - 'start.sh'
       - 'test-tools.sh'
       - '.github/workflows/docker-image.yml'
   workflow_dispatch:
     inputs:
       AGENT_VERSION:
-        description: 'Runner version (e.g., 17.9.0). Leave empty to use repository variable or Dockerfile default.'
+        description: 'Runner version (e.g., 18.7.1). Leave empty to use repository variable or Dockerfile default.'
         required: false
         type: string
 
@@ -35,6 +37,7 @@ jobs:
   extract-versions:
     name: Extract Versions
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       agent: ${{ steps.versions.outputs.agent }}
       os: ${{ steps.versions.outputs.os }}
@@ -54,35 +57,21 @@ jobs:
             AGENT_VERSION=$(grep '^ARG AGENT_VERSION=' Dockerfile | cut -d'=' -f2)
           fi
           OS_VERSION=$(grep '^FROM ubuntu:' Dockerfile | cut -d':' -f2 | cut -d' ' -f1)
-          echo "agent=${AGENT_VERSION}" >> $GITHUB_OUTPUT
-          echo "os=${OS_VERSION}" >> $GITHUB_OUTPUT
+          echo "agent=${AGENT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "os=${OS_VERSION}" >> "$GITHUB_OUTPUT"
 
   build-and-test:
-    name: Build and Test (${{ matrix.profile.name }}, ${{ matrix.platform }})
+    name: Build (${{ matrix.profile }}, ${{ matrix.platform }})
     runs-on: ${{ matrix.platform == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 60
     needs: extract-versions
     strategy:
       matrix:
-        profile: ${{ github.event_name == 'pull_request' && fromJSON('[{"name":"full","docker":1,"azure_cli":1,"aws_cli":1,"powershell":1,"azure_pwsh":1,"aws_pwsh":1,"kubectl":1,"kubelogin":1,"kustomize":1,"helm":1,"jq":1,"yq":1,"terraform":1,"opentofu":1,"terraspace":1,"sudo":1,"glab_cli":1}]') || fromJSON('[{"name":"full","docker":1,"azure_cli":1,"aws_cli":1,"powershell":1,"azure_pwsh":1,"aws_pwsh":1,"kubectl":1,"kubelogin":1,"kustomize":1,"helm":1,"jq":1,"yq":1,"terraform":1,"opentofu":1,"terraspace":1,"sudo":1,"glab_cli":1},{"name":"minimal","docker":0,"azure_cli":0,"aws_cli":0,"powershell":0,"azure_pwsh":0,"aws_pwsh":0,"kubectl":0,"kubelogin":0,"kustomize":0,"helm":0,"jq":0,"yq":0,"terraform":0,"opentofu":0,"terraspace":0,"sudo":1,"glab_cli":0},{"name":"k8s","docker":1,"azure_cli":0,"aws_cli":0,"powershell":0,"azure_pwsh":0,"aws_pwsh":0,"kubectl":1,"kubelogin":1,"kustomize":1,"helm":1,"jq":1,"yq":1,"terraform":0,"opentofu":0,"terraspace":0,"sudo":1,"glab_cli":0},{"name":"iac","docker":1,"azure_cli":1,"aws_cli":1,"powershell":0,"azure_pwsh":0,"aws_pwsh":0,"kubectl":0,"kubelogin":0,"kustomize":0,"helm":0,"jq":1,"yq":1,"terraform":1,"opentofu":1,"terraspace":1,"sudo":1,"glab_cli":0},{"name":"iac-pwsh","docker":1,"azure_cli":1,"aws_cli":1,"powershell":1,"azure_pwsh":1,"aws_pwsh":1,"kubectl":0,"kubelogin":0,"kustomize":0,"helm":0,"jq":1,"yq":1,"terraform":1,"opentofu":1,"terraspace":1,"sudo":1,"glab_cli":0}]') }}
+        profile: ${{ github.event_name == 'pull_request' && fromJSON('["full"]') || fromJSON('["full", "minimal", "k8s", "iac", "iac-pwsh"]') }}
         platform: ${{ github.event_name == 'pull_request' && fromJSON('["linux/amd64", "linux/arm64"]') || fromJSON('["linux/amd64"]') }}
     steps:
       - name: Check out the repo
         uses: actions/checkout@v7
-
-      - name: Extract versions from Dockerfile
-        id: versions
-        run: |
-          # Use workflow input if provided, else repository variable, else Dockerfile default
-          if [ -n "${{ inputs.AGENT_VERSION }}" ]; then
-            AGENT_VERSION="${{ inputs.AGENT_VERSION }}"
-          elif [ -n "${{ vars.AGENT_VERSION }}" ]; then
-            AGENT_VERSION="${{ vars.AGENT_VERSION }}"
-          else
-            AGENT_VERSION=$(grep '^ARG AGENT_VERSION=' Dockerfile | cut -d'=' -f2)
-          fi
-          OS_VERSION=$(grep '^FROM ubuntu:' Dockerfile | cut -d':' -f2 | cut -d' ' -f1)
-          echo "agent=${AGENT_VERSION}" >> $GITHUB_OUTPUT
-          echo "os=${OS_VERSION}" >> $GITHUB_OUTPUT
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -99,54 +88,40 @@ jobs:
             type=ref,event=pr
             type=sha,prefix={{branch}}-
 
-      - name: Get the date
-        id: date
-        run: echo "date=$(date +'%Y%m%d')" >> $GITHUB_OUTPUT
-
-      - name: Extract branch name
-        id: extract_branch
-        shell: bash
-        run: |
-          ref="${GITHUB_REF#refs/heads/}"
-          ref="${ref#refs/pull/}"
-          ref="${ref//\//-}"
-          echo "branch=$ref" >> $GITHUB_OUTPUT
-
       - name: Build Docker image
         uses: docker/build-push-action@v7
         with:
           context: .
           platforms: ${{ matrix.platform }}
           push: false
-          target: ${{ matrix.profile.name }}
+          target: ${{ matrix.profile }}
           build-args: |
             AGENT_VERSION=${{ needs.extract-versions.outputs.agent }}
-          tags: ${{ env.REGISTRY_IMAGE }}:test-${{ matrix.profile.name }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
+          tags: ${{ env.REGISTRY_IMAGE }}:test-${{ matrix.profile }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: |
-            type=gha,scope=base-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
-            type=gha,scope=common-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
-            type=gha,scope=docker-tools-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
-            type=gha,scope=${{ matrix.profile.name }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.profile.name }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
-          outputs: type=docker,dest=/tmp/image-${{ matrix.profile.name }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}.tar
+            type=gha,scope=${{ matrix.profile }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
+            type=gha,scope=full-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.profile }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
+          outputs: type=docker,dest=/tmp/image-${{ matrix.profile }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}.tar
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: docker-image-${{ matrix.profile.name }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
-          path: /tmp/image-${{ matrix.profile.name }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}.tar
+          name: docker-image-${{ matrix.profile }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
+          path: /tmp/image-${{ matrix.profile }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}.tar
           retention-days: 1
 
       - name: Clean up disk space
         if: always()
         run: |
-          rm -f /tmp/image-${{ matrix.profile.name }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}.tar
+          rm -f /tmp/image-${{ matrix.profile }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}.tar
           docker system prune -af --volumes
 
   security-scan:
     name: Security Scan (${{ matrix.profile }}, ${{ matrix.platform }})
     runs-on: ${{ matrix.platform == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     needs: build-and-test
     strategy:
       matrix:
@@ -161,7 +136,6 @@ jobs:
 
       - name: Load Docker image
         run: docker load --input /tmp/image-${{ matrix.profile }}-${{ matrix.platform }}.tar
-        continue-on-error: true
 
       - name: Run Trivy vulnerability scanner
         uses: aquasecurity/trivy-action@v0.36.0
@@ -169,7 +143,7 @@ jobs:
           image-ref: ${{ env.REGISTRY_IMAGE }}:test-${{ matrix.profile }}-${{ matrix.platform }}
           format: 'sarif'
           output: 'trivy-results-${{ matrix.profile }}-${{ matrix.platform }}.sarif'
-          severity: 'CRITICAL'
+          severity: 'HIGH,CRITICAL'
           scanners: 'vuln'
           ignore-unfixed: true
         continue-on-error: true
@@ -187,7 +161,7 @@ jobs:
           image-ref: ${{ env.REGISTRY_IMAGE }}:test-${{ matrix.profile }}-${{ matrix.platform }}
           format: 'table'
           exit-code: '0'
-          severity: 'CRITICAL'
+          severity: 'HIGH,CRITICAL'
           scanners: 'vuln'
           ignore-unfixed: true
         continue-on-error: true
@@ -205,15 +179,13 @@ jobs:
   test:
     name: Test Image (${{ matrix.profile }}, ${{ matrix.platform }})
     runs-on: ${{ matrix.platform == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 20
     needs: build-and-test
     strategy:
       matrix:
         profile: ${{ github.event_name == 'pull_request' && fromJSON('["full"]') || fromJSON('["full", "minimal", "k8s", "iac", "iac-pwsh"]') }}
         platform: ${{ github.event_name == 'pull_request' && fromJSON('["amd64", "arm64"]') || fromJSON('["amd64"]') }}
     steps:
-      - name: Check out the repo
-        uses: actions/checkout@v7
-
       - name: Download artifact
         uses: actions/download-artifact@v8
         with:
@@ -223,18 +195,22 @@ jobs:
       - name: Load Docker image
         run: docker load --input /tmp/image-${{ matrix.profile }}-${{ matrix.platform }}.tar
 
-      - name: Test image runs
+      - name: Test image starts
         run: |
           docker run --rm --entrypoint /bin/sh ${{ env.REGISTRY_IMAGE }}:test-${{ matrix.profile }}-${{ matrix.platform }} -c "echo 'Container starts successfully'"
 
-      - name: Run test-tools.sh if exists
+      - name: Run test-tools.sh inside container
         run: |
-          if [ -f ./test-tools.sh ]; then
-            chmod +x ./test-tools.sh
-            ./test-tools.sh
-          else
-            echo "No test-tools.sh found, skipping"
-          fi
+          docker run --rm --entrypoint /bin/sh ${{ env.REGISTRY_IMAGE }}:test-${{ matrix.profile }}-${{ matrix.platform }} -c '
+            if [ -x /usr/local/bin/test-tools.sh ]; then
+              /usr/local/bin/test-tools.sh
+            elif [ -x /runner/test-tools.sh ]; then
+              /runner/test-tools.sh
+            else
+              echo "Error: test-tools.sh not found inside container" >&2
+              exit 1
+            fi
+          '
 
       - name: Clean up disk space
         if: always()
@@ -243,105 +219,15 @@ jobs:
           docker system prune -af --volumes
 
   build-push:
-    name: Build and Push (${{ matrix.profile.name }}, ${{ matrix.platform }})
+    name: Build and Push (${{ matrix.profile }}, ${{ matrix.platform }})
     runs-on: ${{ matrix.platform == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 60
     needs: [extract-versions, build-and-test, security-scan, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     strategy:
       matrix:
         platform: [amd64, arm64]
-        profile:
-          - name: full
-            docker: 1
-            azure_cli: 1
-            aws_cli: 1
-            powershell: 1
-            azure_pwsh: 1
-            aws_pwsh: 1
-            kubectl: 1
-            kubelogin: 1
-            kustomize: 1
-            helm: 1
-            jq: 1
-            yq: 1
-            terraform: 1
-            opentofu: 1
-            terraspace: 1
-            sudo: 1
-            glab_cli: 1
-          - name: minimal
-            docker: 0
-            azure_cli: 0
-            aws_cli: 0
-            powershell: 0
-            azure_pwsh: 0
-            aws_pwsh: 0
-            kubectl: 0
-            kubelogin: 0
-            kustomize: 0
-            helm: 0
-            jq: 0
-            yq: 0
-            terraform: 0
-            opentofu: 0
-            terraspace: 0
-            sudo: 1
-            glab_cli: 0
-          - name: k8s
-            docker: 1
-            azure_cli: 0
-            aws_cli: 0
-            powershell: 0
-            azure_pwsh: 0
-            aws_pwsh: 0
-            kubectl: 1
-            kubelogin: 1
-            kustomize: 1
-            helm: 1
-            jq: 1
-            yq: 1
-            terraform: 0
-            opentofu: 0
-            terraspace: 0
-            sudo: 1
-            glab_cli: 0
-          - name: iac
-            docker: 1
-            azure_cli: 1
-            aws_cli: 1
-            powershell: 0
-            azure_pwsh: 0
-            aws_pwsh: 0
-            kubectl: 0
-            kubelogin: 0
-            kustomize: 0
-            helm: 0
-            jq: 1
-            yq: 1
-            terraform: 1
-            opentofu: 1
-            terraspace: 1
-            sudo: 1
-            glab_cli: 0
-          - name: iac-pwsh
-            docker: 1
-            azure_cli: 1
-            aws_cli: 1
-            powershell: 1
-            azure_pwsh: 1
-            aws_pwsh: 1
-            kubectl: 0
-            kubelogin: 0
-            kustomize: 0
-            helm: 0
-            jq: 1
-            yq: 1
-            terraform: 1
-            opentofu: 1
-            terraspace: 1
-            sudo: 1
-            glab_cli: 0
-    
+        profile: [full, minimal, k8s, iac, iac-pwsh]
     steps:
       - name: Check out the repo
         uses: actions/checkout@v7
@@ -375,30 +261,26 @@ jobs:
           context: .
           platforms: linux/${{ matrix.platform }}
           push: true
-          target: ${{ matrix.profile.name }}
+          target: ${{ matrix.profile }}
           build-args: |
             AGENT_VERSION=${{ needs.extract-versions.outputs.agent }}
           tags: |
-            ${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile.name }}-${{ matrix.platform }}
+            ${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile }}-${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: |
-            type=gha,scope=base-${{ matrix.platform }}
-            type=gha,scope=common-${{ matrix.platform }}
-            type=gha,scope=docker-tools-${{ matrix.platform }}
-            type=gha,scope=${{ matrix.profile.name }}-${{ matrix.platform }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.profile.name }}-${{ matrix.platform }}
+            type=gha,scope=${{ matrix.profile }}-${{ matrix.platform }}
+            type=gha,scope=full-${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.profile }}-${{ matrix.platform }}
           sbom: true
           provenance: true
 
       - name: Verify image was pushed
         run: |
           echo "Verifying image exists in registry..."
-          IMAGE="${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile.name }}-${{ matrix.platform }}"
-          
-          # Wait a bit for the image to be available in the registry
+          IMAGE="${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile }}-${{ matrix.platform }}"
+
           sleep 10
-          
-          # Retry up to 3 times
+
           for i in {1..3}; do
             if docker buildx imagetools inspect "$IMAGE" > /dev/null 2>&1; then
               echo "✓ Image verified: $IMAGE"
@@ -407,23 +289,19 @@ jobs:
             echo "Attempt $i: Image not yet available, waiting..."
             sleep 10
           done
-          
+
           echo "✗ Failed to verify image: $IMAGE"
           exit 1
 
   create-manifest:
-    name: Create Multi-Arch Manifest (${{ matrix.profile.name }})
+    name: Create Multi-Arch Manifest (${{ matrix.profile }})
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [extract-versions, build-push]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     strategy:
       matrix:
-        profile:
-          - name: full
-          - name: minimal
-          - name: k8s
-          - name: iac
-          - name: iac-pwsh
+        profile: [full, minimal, k8s, iac, iac-pwsh]
     steps:
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v4
@@ -434,16 +312,13 @@ jobs:
 
       - name: Create and push multi-arch manifest
         run: |
-          # Clean up disk space before creating manifests
           docker system prune -af
-          
-          # Verify both images exist before creating manifest
-          AMD64_IMAGE="${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile.name }}-amd64"
-          ARM64_IMAGE="${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile.name }}-arm64"
-          
+
+          AMD64_IMAGE="${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile }}-amd64"
+          ARM64_IMAGE="${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile }}-arm64"
+
           echo "Verifying source images exist..."
-          
-          # Retry verification with exponential backoff
+
           for i in {1..5}; do
             if docker buildx imagetools inspect "$AMD64_IMAGE" && \
                docker buildx imagetools inspect "$ARM64_IMAGE"; then
@@ -459,10 +334,9 @@ jobs:
               exit 1
             fi
           done
-          
-          # Create multi-arch manifest with retry logic
-          MANIFEST_TAG="${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile.name }}"
-          
+
+          MANIFEST_TAG="${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile }}"
+
           for i in {1..3}; do
             if docker buildx imagetools create \
               -t "$MANIFEST_TAG" \
@@ -474,54 +348,43 @@ jobs:
             echo "Attempt $i failed, retrying in 15 seconds..."
             sleep 15
           done
-          
+
           echo "✗ Failed to create manifest after 3 attempts"
           exit 1
 
       - name: Create additional tags
         run: |
-          # Clean up disk space
-          docker system prune -af
-          
-          # Create shorter version tag (e.g., 2.321.0-full)
+          SOURCE_TAG="${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile }}"
+
+          # Create shorter version tag (e.g., 18.7.1-full)
           docker buildx imagetools create \
-            -t "${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-${{ matrix.profile.name }}" \
-            "${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile.name }}"
-          
-          # Create latest tag (e.g., latest-full)
+            -t "${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-${{ matrix.profile }}" \
+            "$SOURCE_TAG"
+
+          # Create latest profile tag (e.g., latest-full)
           docker buildx imagetools create \
-            -t ${{ env.GHCR_IMAGE }}:latest-${{ matrix.profile.name }} \
-            "${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile.name }}"
-          
+            -t "${{ env.GHCR_IMAGE }}:latest-${{ matrix.profile }}" \
+            "$SOURCE_TAG"
+
           # Create 'latest' tag only for full profile
-          if [ "${{ matrix.profile.name }}" = "full" ]; then
+          if [ "${{ matrix.profile }}" = "full" ]; then
             docker buildx imagetools create \
-              -t ${{ env.GHCR_IMAGE }}:latest \
-              ${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile.name }}
+              -t "${{ env.GHCR_IMAGE }}:latest" \
+              "$SOURCE_TAG"
           fi
-        continue-on-error: true
 
       - name: Generate SBOM
         uses: anchore/sbom-action@v0
         with:
-          image: ${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-${{ matrix.profile.name }}
+          image: ${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-${{ matrix.profile }}
           format: spdx-json
-          output-file: sbom-spdx-${{ matrix.profile.name }}.json
+          output-file: sbom-spdx-${{ matrix.profile }}.json
         continue-on-error: true
 
       - name: Upload SBOM
         uses: actions/upload-artifact@v7
         with:
-          name: sbom-${{ matrix.profile.name }}
-          path: sbom-spdx-${{ matrix.profile.name }}.json
+          name: sbom-${{ matrix.profile }}
+          path: sbom-spdx-${{ matrix.profile }}.json
           retention-days: 30
         continue-on-error: true
-
-      - name: Add "latest" tag for full profile
-        if: matrix.profile.name == 'full'
-        continue-on-error: true
-        run: |
-          docker buildx imagetools create \
-            ${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-${{ matrix.profile.name }} \
-            --tag ${{ env.GHCR_IMAGE }}:latest
-
