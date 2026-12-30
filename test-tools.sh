@@ -7,9 +7,11 @@ echo ""
 
 # Test base tools (always installed)
 echo "Testing base tools..."
+gitlab-runner --version
 git --version
 curl --version | head -n1
 wget --version | head -n1
+sudo -n true && echo "sudo: OK"
 echo "Base tools: OK"
 echo ""
 
@@ -102,6 +104,13 @@ if command -v docker &> /dev/null; then
     echo "Testing Docker..."
     docker --version
     echo "Docker: OK"
+    echo ""
+fi
+
+if command -v glab &> /dev/null; then
+    echo "Testing GitLab CLI..."
+    glab --version
+    echo "GitLab CLI: OK"
     echo ""
 fi
 

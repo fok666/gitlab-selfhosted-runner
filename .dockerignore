@@ -1,0 +1,16 @@
+# Git and GitHub metadata
+.git
+.github
+.gitignore
+.gemini
+
+# Documentation and licensing
+*.md
+LICENSE
+
+# Host-side management and monitor scripts (not used inside the container)
+run.sh
+stop.sh
+ec2_monitor.sh
+vmss_monitor.sh
+checkRunnerVersion.sh
