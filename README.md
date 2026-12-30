@@ -31,6 +31,7 @@ Bundled tools:
 - [Terraform](https://developer.hashicorp.com/terraform/install)
 - [OpenTofu](https://opentofu.org/docs/intro/install/)
 - [Terraspace](https://terraspace.cloud/docs/install/)
+- [GitLab CLI (`glab`)](https://gitlab.com/gitlab-org/cli) (`full` profile)
 
 
 ## Build configuration
@@ -72,7 +73,7 @@ Pre-configured profiles are available for different use cases. Each profile is b
 | **k8s** | ~850 MB | Kubernetes-focused profile | + Docker, kubectl, kubelogin, kustomize, Helm, jq, yq |
 | **iac** | ~1.75 GB | Infrastructure as Code profile with bash-based tools | + Docker, Azure CLI, AWS CLI, Terraform, OpenTofu, Terraspace, jq, yq |
 | **iac-pwsh** | ~2.25 GB | Infrastructure as Code profile with PowerShell support | + PowerShell (with Azure & AWS modules) |
-| **full** | ~2.45 GB | Complete toolset with all available tools | All tools from k8s + iac-pwsh profiles |
+| **full** | ~2.45 GB | Complete toolset with all available tools | All tools from k8s + iac-pwsh profiles + GitLab CLI (`glab`) |
 
 ### Using Profiles
 
@@ -108,14 +109,20 @@ https://docs.gitlab.com/runner/install/docker.html
 ## Running
 
 This runner is intended to run on virtual machines.  
-To be able to build Docker images with the runner, docker must be installed on the host and allowed to run in [privileged](https://docs.docker.com/engine/reference/run/#runtime-privilege-and-linux-capabilities) mode.  
+By default, `run.sh` mounts the host Docker socket (`/var/run/docker.sock`) for Docker-out-of-Docker (DooD) builds and passes `--privileged` (which you can remove if your workloads do not require privileged containers or Docker-in-Docker).
 
-
-``` bash
-# Docker install:
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo apt-key add -
-sudo add-apt-repository "deb [arch=$(dpkg --print-architecture)] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable"
-sudo apt-get update -y
+```bash
+# Docker install (Ubuntu 24.04+ / 26.04):
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo \
+  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu \
+  $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | \
+  sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt-get update
 sudo apt-get install -y docker-ce docker-ce-cli containerd.io
 
 # Docker startup:
@@ -123,22 +130,22 @@ sudo systemctl start docker
 sudo systemctl enable docker
 
 # Get the runner management scripts and make them executable:
-sudo curl -sO https://raw.githubusercontent.com/fok666/gitlab-selfhosted-runner/main/run.sh
-sudo curl -sO https://raw.githubusercontent.com/fok666/gitlab-selfhosted-runner/main/stop.sh
-sudo curl -sO https://raw.githubusercontent.com/fok666/gitlab-selfhosted-runner/main/vmss_monitor.sh
-sudo curl -sO https://raw.githubusercontent.com/fok666/gitlab-selfhosted-runner/main/ec2_monitor.sh
+sudo curl -fsSLO https://raw.githubusercontent.com/fok666/gitlab-selfhosted-runner/main/run.sh
+sudo curl -fsSLO https://raw.githubusercontent.com/fok666/gitlab-selfhosted-runner/main/stop.sh
+sudo curl -fsSLO https://raw.githubusercontent.com/fok666/gitlab-selfhosted-runner/main/vmss_monitor.sh
+sudo curl -fsSLO https://raw.githubusercontent.com/fok666/gitlab-selfhosted-runner/main/ec2_monitor.sh
 sudo chmod +x *.sh
 
 # Set the parameters from GitLab:
 export GITLAB_URL="https://gitlab.com"
-export GITLAB_TOKEN="xxxxxxxxxxxxxxxxxxxxxxxxxxx"
+export GITLAB_TOKEN="glrt-xxxxxxxxxxxxxxxxxxxxxxxxxxx"
 export RUNNER_TAGS="docker,linux"
 
-# Start the runners in privileged mode, one runner for each vCPU (default), using the parameters above:
-sudo ./run.sh fok666/gitlab-runner:latest-full $GITLAB_URL $GITLAB_TOKEN $RUNNER_TAGS
+# Start the runners, one runner for each vCPU (default), reading GITLAB_TOKEN from the environment:
+sudo -E ./run.sh fok666/gitlab-runner:latest-full "$GITLAB_URL" "" "$RUNNER_TAGS"
 
 # Or specify a custom number of runners (e.g., 4 runners):
-sudo ./run.sh fok666/gitlab-runner:latest-full $GITLAB_URL $GITLAB_TOKEN $RUNNER_TAGS 4
+sudo -E ./run.sh fok666/gitlab-runner:latest-full "$GITLAB_URL" "" "$RUNNER_TAGS" 4
 ```
 
 
@@ -164,11 +171,23 @@ sudo chmod +x /opt/stop.sh
 # For Azure VMSS - check every minute:
 (crontab -l 2>/dev/null; echo "* * * * * /opt/vmss_monitor.sh >> /var/log/vmss_monitor.log 2>&1") | crontab -
 
-# For AWS EC2 Spot - check every 5 seconds:
-(crontab -l 2>/dev/null; echo "* * * * * /opt/ec2_monitor.sh >> /var/log/ec2_monitor.log 2>&1") | crontab -
-(crontab -l 2>/dev/null; echo "* * * * * sleep 5; /opt/ec2_monitor.sh >> /var/log/ec2_monitor.log 2>&1") | crontab -
-(crontab -l 2>/dev/null; echo "* * * * * sleep 10; /opt/ec2_monitor.sh >> /var/log/ec2_monitor.log 2>&1") | crontab -
-(crontab -l 2>/dev/null; echo "* * * * * sleep 15; /opt/ec2_monitor.sh >> /var/log/ec2_monitor.log 2>&1") | crontab -
+# For AWS EC2 Spot - poll continuously every 5 seconds via systemd (covers the full 2-minute notice window):
+sudo tee /etc/systemd/system/ec2-spot-monitor.service > /dev/null <<'EOF'
+[Unit]
+Description=AWS EC2 Spot Instance Termination Monitor
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+ExecStart=/bin/bash -c 'while true; do /opt/ec2_monitor.sh; sleep 5; done'
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now ec2-spot-monitor.service
 ```
 
 Both monitor scripts require `curl` and `jq` to be installed.
