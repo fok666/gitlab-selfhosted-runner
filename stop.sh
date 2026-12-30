@@ -7,11 +7,11 @@ set -e
 echo "Stopping GitLab runners..."
 echo ""
 
-# Get list of running runner containers
-RUNNER_CONTAINERS=$(docker ps --filter "name=gitlab-runner-" --format "{{.Names}}" | sort)
+# Get list of all runner containers (including restarting/exited)
+RUNNER_CONTAINERS=$(docker ps -a --filter "name=gitlab-runner-" --format "{{.Names}}" | sort)
 
 if [ -z "$RUNNER_CONTAINERS" ]; then
-  echo "No running GitLab runner containers found."
+  echo "No GitLab runner containers found."
   exit 0
 fi
 
@@ -20,7 +20,8 @@ echo "Found $CONTAINER_COUNT runner container(s)"
 echo ""
 
 # Stop each runner gracefully
-for CONTAINER_NAME in $RUNNER_CONTAINERS; do
+while IFS= read -r CONTAINER_NAME; do
+  [ -z "$CONTAINER_NAME" ] && continue
   echo "Stopping $CONTAINER_NAME..."
   
   # Try graceful shutdown first (runner will unregister itself via start.sh cleanup)
@@ -30,7 +31,7 @@ for CONTAINER_NAME in $RUNNER_CONTAINERS; do
   docker rm "$CONTAINER_NAME" > /dev/null 2>&1 || true
   
   echo "  $CONTAINER_NAME stopped and removed"
-done
+done <<< "$RUNNER_CONTAINERS"
 
 echo ""
 echo "All GitLab runners stopped successfully!"
