@@ -90,6 +90,16 @@ docker pull ghcr.io/fok666/gitlab-selfhosted-runner:latest-minimal
 docker pull ghcr.io/fok666/gitlab-selfhosted-runner:latest-k8s
 ```
 
+## Ecosystem & Automated Infrastructure Deployment
+
+This image repository is part of the [`fok666/selfhosted-devops`](https://github.com/fok666/selfhosted-devops) ecosystem. Instead of provisioning hosts manually, you can deploy this image with **dynamic scale-to-zero** across AWS, Azure, Kubernetes, or Docker Compose:
+
+- **Interactive Stack Builder:** [Configure GitLab Runner Stack ↗](https://fok666.github.io/selfhosted-devops/?runner=gitlab-runner&source=fok666&profile=iac)
+- **Kubernetes Scale-to-Zero (Helm K8s Executor):** [Configure Helm Values ↗](https://fok666.github.io/selfhosted-devops/?runner=gitlab-runner&source=fok666&profile=k8s&target=kubernetes&s2z=1) · Templates in [`selfhosted-devops/kubernetes/gitlab-runner`](https://github.com/fok666/selfhosted-devops/tree/main/kubernetes/gitlab-runner)
+- **AWS EC2 Auto Scaling Group (Spot):** [`selfhosted-devops/aws/gitlab-runner`](https://github.com/fok666/selfhosted-devops/tree/main/aws/gitlab-runner)
+- **Azure VM Scale Sets (Spot):** [`selfhosted-devops/azure/gitlab-runner`](https://github.com/fok666/selfhosted-devops/tree/main/azure/gitlab-runner)
+- **AI-Safe Adoption:** See [`selfhosted-devops/AGENTS.md`](https://github.com/fok666/selfhosted-devops/blob/main/AGENTS.md) and [`llms.txt`](https://fok666.github.io/selfhosted-devops/llms.txt).
+
 
 # References
 
