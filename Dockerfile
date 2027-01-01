@@ -66,15 +66,18 @@ RUN RUNNER_ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64")
 # ============================================================================
 FROM base AS common
 
+ARG ALLOW_SUDO=true
+
 # Install sudo
-# SECURITY NOTE: NOPASSWD:ALL is configured for CI/CD automation purposes.
-# This allows the runner user to execute commands with sudo without password prompts.
-# This is a security trade-off for CI/CD runner functionality.
+# SECURITY NOTE: NOPASSWD:ALL is enabled by default for CI/CD automation compatibility.
+# Build with --build-arg ALLOW_SUDO=false to omit /etc/sudoers.d/runner for zero-sudo images.
 RUN apt-get update && apt-get install -y --no-install-recommends sudo \
     && apt clean \
     && rm -rf /var/lib/apt/lists/* \
-    && echo "runner ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/runner \
-    && chmod 0440 /etc/sudoers.d/runner
+    && if [ "$ALLOW_SUDO" = "true" ]; then \
+        echo "runner ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/runner \
+        && chmod 0440 /etc/sudoers.d/runner; \
+    fi
 
 # ============================================================================
 # Stage 2: DOCKER-TOOLS - Add Docker + common tools (80% of profiles)

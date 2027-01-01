@@ -34,6 +34,10 @@ on:
         required: false
         type: string
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
   packages: write
@@ -170,8 +174,9 @@ jobs:
           image-ref: ${{ env.REGISTRY_IMAGE }}:test-${{ matrix.profile }}-${{ matrix.platform }}
           format: 'sarif'
           output: 'trivy-results-${{ matrix.profile }}-${{ matrix.platform }}.sarif'
+          exit-code: '0'
           severity: 'HIGH,CRITICAL'
-          scanners: 'vuln'
+          scanners: 'vuln,secret'
           ignore-unfixed: true
         continue-on-error: true
 
@@ -189,7 +194,7 @@ jobs:
           format: 'table'
           exit-code: '0'
           severity: 'HIGH,CRITICAL'
-          scanners: 'vuln'
+          scanners: 'vuln,secret'
           ignore-unfixed: true
         continue-on-error: true
 
@@ -326,6 +331,10 @@ jobs:
     timeout-minutes: 20
     needs: [extract-versions, build-push]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     strategy:
       matrix:
         profile: [full, minimal, k8s, iac, iac-pwsh]
@@ -336,6 +345,10 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@v3.8.1
 
       - name: Create and push multi-arch manifest
         run: |
@@ -399,6 +412,20 @@ jobs:
               -t "${{ env.GHCR_IMAGE }}:latest" \
               "$SOURCE_TAG"
           fi
+
+      - name: Sign multi-arch manifest with Cosign
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE: ${{ env.GHCR_IMAGE }}
+          TAG: ${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile }}
+        run: |
+          DIGEST=$(docker buildx imagetools inspect --format '{{json .Manifest.Digest}}' "${IMAGE}:${TAG}" | tr -d '"')
+          if [ -z "$DIGEST" ] || [ "$DIGEST" = "null" ]; then
+            echo "✗ Failed to resolve manifest digest for ${IMAGE}:${TAG}"
+            exit 1
+          fi
+          echo "Signing ${IMAGE}@${DIGEST}..."
+          cosign sign --yes "${IMAGE}@${DIGEST}"
 
       - name: Generate SBOM
         uses: anchore/sbom-action@v0
