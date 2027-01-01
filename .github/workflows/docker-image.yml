@@ -89,7 +89,7 @@ jobs:
             }
           fi
 
-          if echo "$CHANGED" | grep -Eq '^(Dockerfile|\.dockerignore|start\.sh|test-tools\.sh|\.github/workflows/docker-image\.yml)$'; then
+          if grep -Eq '^(Dockerfile|\.dockerignore|start\.sh|test-tools\.sh|\.github/workflows/docker-image\.yml)$' <<< "$CHANGED"; then
             echo "image_changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "image_changed=false" >> "$GITHUB_OUTPUT"
