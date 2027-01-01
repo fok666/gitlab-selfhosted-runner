@@ -125,10 +125,12 @@ RUN ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") && \
     && rm -f kubelogin-linux-${ARCH}.zip kubelogin
 
 # Install Kustomize https://kubectl.docs.kubernetes.io/installation/kustomize/
-RUN curl -fsSL "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" -o /tmp/install_kustomize.sh \
-    && bash /tmp/install_kustomize.sh \
-    && install -o root -g root -m 0755 kustomize /usr/local/bin/kustomize \
-    && rm -f kustomize /tmp/install_kustomize.sh
+RUN ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") && \
+    KUSTOMIZE_VERSION=$(curl -fsSI https://github.com/kubernetes-sigs/kustomize/releases/latest | grep -i '^location:' | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+') && \
+    curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_linux_${ARCH}.tar.gz" -o /tmp/kustomize.tar.gz \
+    && tar -xzf /tmp/kustomize.tar.gz -C /tmp kustomize \
+    && install -o root -g root -m 0755 /tmp/kustomize /usr/local/bin/kustomize \
+    && rm -f /tmp/kustomize /tmp/kustomize.tar.gz
 
 # Install HELM https://helm.sh/docs/intro/install/
 RUN curl -fsSL https://packages.buildkite.com/helm-linux/helm-debian/gpgkey | gpg --dearmor | tee /usr/share/keyrings/helm.gpg > /dev/null \
