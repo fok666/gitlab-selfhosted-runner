@@ -205,3 +205,13 @@ When adding a new tool, add a corresponding guarded test block to `test-tools.sh
 - [GitHub Container Registry](https://ghcr.io/fok666/gitlab-selfhosted-runner)
 - [Azure VMSS Scheduled Events](https://learn.microsoft.com/en-us/azure/virtual-machines/linux/scheduled-events)
 - [AWS EC2 Spot Interruption Notices](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/spot-interruptions.html)
+
+## Pre-Commit Verification Gate
+
+Before `git commit` or `git push`, always run the local lint gate and fix all reported issues:
+
+```bash
+./scripts/lint.sh --changed
+```
+
+This runs `hadolint`, `shellcheck`, `actionlint`, and `yamllint` locally with compact single-line output so syntax, shell, Dockerfile, and workflow errors are caught before pushing to GitHub Actions.

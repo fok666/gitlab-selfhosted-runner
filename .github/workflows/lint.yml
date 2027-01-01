@@ -1,0 +1,65 @@
+name: Lint
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - '**.sh'
+      - '.github/workflows/**'
+      - '.hadolint.yaml'
+      - '.shellcheckrc'
+      - '.yamllint'
+      - '.pre-commit-config.yaml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - '**.sh'
+      - '.github/workflows/**'
+      - '.hadolint.yaml'
+      - '.shellcheckrc'
+      - '.yamllint'
+      - '.pre-commit-config.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  lint:
+    name: Lint Dockerfile, Scripts & Workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Run Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+          failure-threshold: error
+
+      - name: Run ShellCheck
+        run: |
+          SH_FILES=()
+          while IFS= read -r f; do
+            SH_FILES+=("$f")
+          done < <(find . -path './.git' -prune -o -type f -name '*.sh' -print | sort)
+          shellcheck -f gcc -S warning -x "${SH_FILES[@]}"
+
+      - name: Install and run actionlint
+        run: |
+          ACTIONLINT_SCRIPT="https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash"
+          bash <(curl -fsSL "$ACTIONLINT_SCRIPT") 1.7.12 /usr/local/bin
+          actionlint -no-color -oneline \
+            -ignore 'shellcheck reported issue in this script: SC[0-9]+:(info|style):'
+
+      - name: Run yamllint
+        run: |
+          pip install --quiet yamllint
+          yamllint -f parsable -c .yamllint .github/workflows
