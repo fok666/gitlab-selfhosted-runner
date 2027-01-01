@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Infrastructure & Stack Builder (selfhosted-devops)
+    url: https://github.com/fok666/selfhosted-devops/issues
+    about: Report Terraform, Kubernetes, or Interactive Stack Builder issues in the main IaC repository.
+  - name: Interactive Stack Builder
+    url: https://fok666.github.io/selfhosted-devops/
+    about: Generate custom runner Dockerfiles and deployment bundles in your browser.
+  - name: Report a Security Vulnerability
+    url: https://github.com/fok666/gitlab-selfhosted-runner/security/advisories/new
+    about: Privately report a security issue instead of opening a public issue.
