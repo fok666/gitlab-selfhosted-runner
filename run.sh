@@ -58,7 +58,7 @@ if [[ ! "$GITLAB_URL" =~ ^https?://[^/]+(/[^[:space:]]*)?$ ]]; then
 fi
 
 # Get total CPU count from the system
-CPU_COUNT=$(lscpu -p=CPU | grep -v "^#" | wc -l 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo "2")
+CPU_COUNT=$(lscpu -p=CPU 2>/dev/null | grep -vc "^#" || sysctl -n hw.ncpu 2>/dev/null || echo "2")
 
 # Set runner count (use provided value or default to CPU count)
 RUNNER_COUNT=${RUNNER_COUNT:-$CPU_COUNT}
