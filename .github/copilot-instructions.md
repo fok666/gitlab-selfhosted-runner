@@ -102,7 +102,7 @@ docker exec <CONTAINER> /test-tools.sh
 - **ARG scope**: re-declare `ARG TARGETARCH` in any stage that references it
 - **Version pinning**: all tool versions are controlled via `ARG` at the top of each stage or inherited from `base`
 - **Cleanup**: always end `RUN` blocks that call `apt-get` with `&& apt clean && rm -rf /var/lib/apt/lists/*`
-- **Security note**: `NOPASSWD:ALL` sudo is intentional for CI/CD automation — document any changes
+- **Security note**: `NOPASSWD:ALL` sudo is intentional for CI/CD automation; document any changes
 
 ```dockerfile
 # Pattern for adding a new tool stage
@@ -125,7 +125,7 @@ RUN curl -LsS "https://example.com/my-tool-${MY_TOOL_VERSION}.tar.gz" | tar -xz 
 
 ### Workflow Guidelines
 
-- Use specific action versions (`@v6`, `@v4`, etc.) — never `@latest` or `@v1`
+- Use specific action versions (`@v6`, `@v4`, etc.); never `@latest` or `@v1`
 - Set `timeout-minutes` on all jobs
 - Use `>> $GITHUB_OUTPUT` (not `set-output`) for step outputs
 - Matrix strategy for multiple profiles and platforms
@@ -177,7 +177,7 @@ When adding a new tool, add a corresponding guarded test block to `test-tools.sh
 - **Layer order matters**: put the heaviest, most stable layers earliest (AWS CLI, Azure CLI before Terraform)
 - **Do not add tools to `base`**: the base stage is 100% shared; tool installation belongs in dedicated intermediate stages
 - **Do not hardcode credentials**: use `${{ secrets.* }}` in workflows and environment variables in shell scripts
-- **GHCR visibility**: the workflow pushes to `ghcr.io/<repo>` — ensure the package is set to public in GitHub settings
+- **GHCR visibility**: the workflow pushes to `ghcr.io/<repo>`; ensure the package is set to public in GitHub settings
 - **Port.io workflow** (`docker-automate.yaml`): requires `PORT_CLIENT_ID` and `PORT_CLIENT_SECRET` repository secrets
 
 ## Adding a New Tool
@@ -191,7 +191,7 @@ When adding a new tool, add a corresponding guarded test block to `test-tools.sh
 
 ## Security Considerations
 
-- Never open SSH in Docker images — access via `docker exec` or platform tooling
+- Never open SSH in Docker images; access via `docker exec` or platform tooling
 - `NOPASSWD:ALL` sudo is a conscious trade-off for CI/CD automation; document if this changes
 - Use `--no-install-recommends` in all `apt-get install` calls to minimize attack surface
 - Prefer downloading binaries over installing from third-party PPAs where possible

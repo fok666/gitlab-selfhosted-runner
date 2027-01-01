@@ -101,7 +101,7 @@ This image repository is part of the [`fok666/selfhosted-devops`](https://github
 - **AI-Safe Adoption:** See [`selfhosted-devops/AGENTS.md`](https://github.com/fok666/selfhosted-devops/blob/main/AGENTS.md) and [`llms.txt`](https://fok666.github.io/selfhosted-devops/llms.txt).
 
 
-# References
+## References
 
 
 ### GitLab Runner
@@ -203,7 +203,11 @@ sudo systemctl enable --now ec2-spot-monitor.service
 Both monitor scripts require `curl` and `jq` to be installed.
 
 
-# TO DO
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for local build/test commands and pull request guidelines. All participants are expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md). For security issues, see [SECURITY.md](SECURITY.md).
+
+## Planned
 
 - Add Google Compute Cloud (GCP) CLI bundles
 - Add GKE auth support

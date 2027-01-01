@@ -1,0 +1,68 @@
+name: Bug Report
+description: Report a bug in the Docker image, installed tools, or host/monitor scripts.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Redact all tokens (`GITLAB_TOKEN`), URLs, and private IDs before submitting.
+        For Terraform, Kubernetes, or Stack Builder issues, please file in `fok666/selfhosted-devops`.
+
+  - type: dropdown
+    id: profile
+    attributes:
+      label: Image Profile
+      options:
+        - minimal
+        - k8s
+        - iac
+        - iac-pwsh
+        - full / latest
+        - Host / monitor scripts (run.sh, stop.sh, ec2_monitor.sh, vmss_monitor.sh)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: arch
+    attributes:
+      label: Architecture
+      options:
+        - linux/amd64
+        - linux/arm64
+        - Both / Unknown
+    validations:
+      required: true
+
+  - type: input
+    id: image_tag
+    attributes:
+      label: Image Tag / Digest
+      placeholder: "ghcr.io/fok666/gitlab-selfhosted-runner:latest-iac"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and expected behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. docker run --rm ...
+        2. Run command ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs
+      description: Paste sanitized container or script logs.
+      render: shell
