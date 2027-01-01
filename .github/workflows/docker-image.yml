@@ -7,7 +7,12 @@ on:
       - 'Dockerfile'
       - '.dockerignore'
       - 'start.sh'
+      - 'run.sh'
+      - 'stop.sh'
       - 'test-tools.sh'
+      - 'ec2_monitor.sh'
+      - 'vmss_monitor.sh'
+      - 'checkRunnerVersion.sh'
       - '.github/workflows/docker-image.yml'
   pull_request:
     branches: [ main ]
@@ -15,7 +20,12 @@ on:
       - 'Dockerfile'
       - '.dockerignore'
       - 'start.sh'
+      - 'run.sh'
+      - 'stop.sh'
       - 'test-tools.sh'
+      - 'ec2_monitor.sh'
+      - 'vmss_monitor.sh'
+      - 'checkRunnerVersion.sh'
       - '.github/workflows/docker-image.yml'
   workflow_dispatch:
     inputs:
@@ -34,6 +44,23 @@ env:
   GHCR_IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
+  lint:
+    name: Lint Dockerfile & Scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v7
+
+      - name: Run ShellCheck on shell scripts
+        run: shellcheck -x *.sh
+
+      - name: Run Hadolint on Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+          failure-threshold: error
+
   extract-versions:
     name: Extract Versions
     runs-on: ubuntu-latest
@@ -203,14 +230,14 @@ jobs:
         run: |
           docker run --rm --entrypoint /bin/sh ${{ env.REGISTRY_IMAGE }}:test-${{ matrix.profile }}-${{ matrix.platform }} -c '
             if [ -x /usr/local/bin/test-tools.sh ]; then
-              /usr/local/bin/test-tools.sh
+              /usr/local/bin/test-tools.sh "$1"
             elif [ -x /runner/test-tools.sh ]; then
-              /runner/test-tools.sh
+              /runner/test-tools.sh "$1"
             else
               echo "Error: test-tools.sh not found inside container" >&2
               exit 1
             fi
-          '
+          ' -- "${{ matrix.profile }}"
 
       - name: Clean up disk space
         if: always()
@@ -222,7 +249,7 @@ jobs:
     name: Build and Push (${{ matrix.profile }}, ${{ matrix.platform }})
     runs-on: ${{ matrix.platform == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 60
-    needs: [extract-versions, build-and-test, security-scan, test]
+    needs: [extract-versions, lint, build-and-test, security-scan, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     strategy:
       matrix:

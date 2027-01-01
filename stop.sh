@@ -19,19 +19,26 @@ CONTAINER_COUNT=$(echo "$RUNNER_CONTAINERS" | wc -l | tr -d ' ')
 echo "Found $CONTAINER_COUNT runner container(s)"
 echo ""
 
-# Stop each runner gracefully
+# Stop each runner gracefully in parallel so multi-runner hosts finish within Spot termination windows
+PIDS=()
 while IFS= read -r CONTAINER_NAME; do
   [ -z "$CONTAINER_NAME" ] && continue
   echo "Stopping $CONTAINER_NAME..."
-  
-  # Try graceful shutdown first (runner will unregister itself via start.sh cleanup)
-  docker stop -t 30 "$CONTAINER_NAME" > /dev/null 2>&1 || true
-  
-  # Remove the container
-  docker rm "$CONTAINER_NAME" > /dev/null 2>&1 || true
-  
-  echo "  $CONTAINER_NAME stopped and removed"
+  (
+    # Try graceful shutdown first (runner will unregister itself via start.sh cleanup)
+    docker stop -t 30 "$CONTAINER_NAME" > /dev/null 2>&1 || true
+
+    # Remove the container
+    docker rm "$CONTAINER_NAME" > /dev/null 2>&1 || true
+
+    echo "  $CONTAINER_NAME stopped and removed"
+  ) &
+  PIDS+=("$!")
 done <<< "$RUNNER_CONTAINERS"
+
+for PID in "${PIDS[@]}"; do
+  wait "$PID" || true
+done
 
 echo ""
 echo "All GitLab runners stopped successfully!"

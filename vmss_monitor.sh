@@ -8,16 +8,13 @@ set -e
 METADATA_ENDPOINT='http://169.254.169.254/metadata/scheduledevents?api-version=2020-07-01'
 STOP_SCRIPT='/opt/stop.sh'
 
-EVENTS_FILE=$(mktemp)
-trap 'rm -f "$EVENTS_FILE"' EXIT
-
 echo "Checking for VMSS scheduled events..."
 
 # Query Azure Instance Metadata Service for scheduled events
-curl -sf "$METADATA_ENDPOINT" -H 'Metadata: true' > "$EVENTS_FILE"
+EVENTS_JSON=$(curl -sf --connect-timeout 5 --max-time 10 "$METADATA_ENDPOINT" -H 'Metadata: true')
 
 # Extract all Terminate event IDs using jq
-EVENT_IDS=$(jq -r '.Events[]? | select(.EventType == "Terminate") | .EventId' "$EVENTS_FILE")
+EVENT_IDS=$(jq -r '.Events[]? | select(.EventType == "Terminate") | .EventId' <<< "$EVENTS_JSON")
 
 # Check if any termination event is scheduled
 if [ -n "$EVENT_IDS" ]; then
@@ -36,7 +33,7 @@ if [ -n "$EVENT_IDS" ]; then
     [ -z "$EventId" ] && continue
     echo "Acknowledging event: $EventId"
     JSON_PAYLOAD=$(jq -n --arg eventId "$EventId" '{"StartRequests": [{"EventId": $eventId}]}')
-    curl -sf -X POST "$METADATA_ENDPOINT" \
+    curl -sf --connect-timeout 5 --max-time 10 -X POST "$METADATA_ENDPOINT" \
       -H 'Metadata: true' \
       -H 'Content-Type: application/json' \
       -d "$JSON_PAYLOAD"

@@ -21,6 +21,8 @@ LABEL org.opencontainers.image.base.version="26.04"
 
 USER root
 
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
 # To make it easier for build and release pipelines to run apt-get,
 # configure apt to not require confirmation (assume the -y argument by default)
 ENV DEBIAN_FRONTEND=noninteractive
@@ -257,6 +259,8 @@ COPY --chmod=0755 ./test-tools.sh /usr/local/bin/test-tools.sh
 RUN useradd -m -d /home/runner runner \
     && chown -R runner:runner /runner /home/runner
 USER runner
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["/bin/sh", "-c", "grep -q '^gitlab-runner$' /proc/[0-9]*/comm 2>/dev/null || exit 1"]
 ENTRYPOINT [ "/usr/local/bin/start.sh" ]
 
 # Profile: k8s (docker-tools + k8s components)
@@ -266,6 +270,8 @@ COPY --chmod=0755 ./test-tools.sh /usr/local/bin/test-tools.sh
 RUN useradd -m -d /home/runner runner \
     && chown -R runner:runner /runner /home/runner
 USER runner
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["/bin/sh", "-c", "grep -q '^gitlab-runner$' /proc/[0-9]*/comm 2>/dev/null || exit 1"]
 ENTRYPOINT [ "/usr/local/bin/start.sh" ]
 
 # Profile: iac (docker-tools + cloud-tools + iac-tools)
@@ -275,6 +281,8 @@ COPY --chmod=0755 ./test-tools.sh /usr/local/bin/test-tools.sh
 RUN useradd -m -d /home/runner runner \
     && chown -R runner:runner /runner /home/runner
 USER runner
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["/bin/sh", "-c", "grep -q '^gitlab-runner$' /proc/[0-9]*/comm 2>/dev/null || exit 1"]
 ENTRYPOINT [ "/usr/local/bin/start.sh" ]
 
 # Profile: iac-pwsh (iac + powershell)
@@ -284,6 +292,8 @@ COPY --chmod=0755 ./test-tools.sh /usr/local/bin/test-tools.sh
 RUN useradd -m -d /home/runner runner \
     && chown -R runner:runner /runner /home/runner
 USER runner
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["/bin/sh", "-c", "grep -q '^gitlab-runner$' /proc/[0-9]*/comm 2>/dev/null || exit 1"]
 ENTRYPOINT [ "/usr/local/bin/start.sh" ]
 
 # Profile: full (everything - k8s + iac + powershell + gitlab cli)
@@ -293,4 +303,6 @@ COPY --chmod=0755 ./test-tools.sh /usr/local/bin/test-tools.sh
 RUN useradd -m -d /home/runner runner \
     && chown -R runner:runner /runner /home/runner
 USER runner
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["/bin/sh", "-c", "grep -q '^gitlab-runner$' /proc/[0-9]*/comm 2>/dev/null || exit 1"]
 ENTRYPOINT [ "/usr/local/bin/start.sh" ]
