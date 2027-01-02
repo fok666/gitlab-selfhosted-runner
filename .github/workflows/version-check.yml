@@ -4,20 +4,31 @@ on:
   schedule:
     - cron: '0 3 * * 0'  # Every Sunday at 3 AM UTC
   workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: 'Trigger a fresh no-cache Docker image rebuild even if AGENT_VERSION is unchanged.'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: weekly-version-check
+  cancel-in-progress: false
 
 jobs:
   check-and-update-version:
-    name: Check and Update Runner Version
+    name: Check and Update Runner & CI Components
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Check out the repo
         uses: actions/checkout@v7
 
-      - name: Get latest runner version
+      - name: Get latest upstream versions
         id: check
         run: |
           chmod +x ./checkRunnerVersion.sh
@@ -26,8 +37,20 @@ jobs:
             echo "Error: Failed to retrieve a valid runner version (got: '$LATEST_VERSION')" >&2
             exit 1
           fi
+
+          ACTIONLINT_VERSION=$(curl -fsSI "https://github.com/rhysd/actionlint/releases/latest" \
+            | grep -i '^location:' \
+            | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' \
+            | head -n1)
+          if [[ ! "$ACTIONLINT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Error: Invalid actionlint version fetched: '${ACTIONLINT_VERSION}'" >&2
+            exit 1
+          fi
+
           echo "Latest runner version: $LATEST_VERSION"
+          echo "Latest actionlint version: $ACTIONLINT_VERSION"
           echo "version=$LATEST_VERSION" >> "$GITHUB_OUTPUT"
+          echo "actionlint=$ACTIONLINT_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Get current AGENT_VERSION variable
         id: current
@@ -36,7 +59,7 @@ jobs:
         run: |
           CURRENT_VERSION=$(gh variable get AGENT_VERSION 2>/dev/null || echo "not set")
           echo "Current AGENT_VERSION: $CURRENT_VERSION"
-          echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
+          echo "version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Update AGENT_VERSION variable if needed
         if: steps.check.outputs.version != steps.current.outputs.version
@@ -45,18 +68,54 @@ jobs:
         run: |
           echo "Updating AGENT_VERSION from ${{ steps.current.outputs.version }} to ${{ steps.check.outputs.version }}"
           gh variable set AGENT_VERSION --body "${{ steps.check.outputs.version }}"
-          echo "✅ AGENT_VERSION updated successfully"
+          echo "AGENT_VERSION updated successfully"
 
-      - name: Trigger Docker Image Build
-        if: steps.check.outputs.version != steps.current.outputs.version
+      - name: Sync Dockerfile and CI component versions
+        env:
+          LATEST_VERSION: ${{ steps.check.outputs.version }}
+          ACTIONLINT_VERSION: ${{ steps.check.outputs.actionlint }}
+        run: |
+          sed -i -E "s|^ARG AGENT_VERSION=.*$|ARG AGENT_VERSION=${LATEST_VERSION}|" Dockerfile
+
+          BASE_OS_VERSION=$(grep -E '^FROM ubuntu:' Dockerfile | head -n1 | sed -E 's|^FROM ubuntu:([^[:space:]]+).*|\1|')
+          if [ -n "$BASE_OS_VERSION" ]; then
+            sed -i -E "s|^LABEL org\.opencontainers\.image\.base\.version=.*$|LABEL org.opencontainers.image.base.version=\"${BASE_OS_VERSION}\"|" Dockerfile
+          fi
+
+          sed -i -E "s|(bash <\(curl -fsSL \"\\\$ACTIONLINT_SCRIPT\"\) )[0-9]+\.[0-9]+\.[0-9]+( /usr/local/bin)|\1${ACTIONLINT_VERSION}\2|" .github/workflows/lint.yml
+
+          {
+            echo "## Automated Component Update"
+            echo ""
+            echo "- **GitLab Runner:** \`${LATEST_VERSION}\`"
+            echo "- **actionlint:** \`${ACTIONLINT_VERSION}\`"
+            echo ""
+            echo "This PR keeps Dockerfile defaults and CI tooling synchronized with upstream releases."
+          } > /tmp/update-summary.md
+
+          cat /tmp/update-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create Pull Request for tracked file updates
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.REPO_ADMIN_TOKEN || secrets.GITHUB_TOKEN }}
+          commit-message: "chore(deps): update runner and CI component versions"
+          title: "chore(deps): update runner to ${{ steps.check.outputs.version }} and CI components"
+          body-path: /tmp/update-summary.md
+          branch: chore/auto-update-components
+          delete-branch: true
+
+      - name: Trigger fresh weekly Docker Image Build
+        if: >-
+          steps.check.outputs.version != steps.current.outputs.version ||
+          github.event_name == 'schedule' ||
+          inputs.force_rebuild == true
         env:
           GH_TOKEN: ${{ secrets.REPO_ADMIN_TOKEN }}
+          LATEST_VERSION: ${{ steps.check.outputs.version }}
         run: |
-          echo "🚀 Triggering docker-image.yml workflow..."
-          gh workflow run docker-image.yml
-          echo "✅ docker-image.yml workflow triggered successfully"
-
-      - name: Version up to date
-        if: steps.check.outputs.version == steps.current.outputs.version
-        run: |
-          echo "✅ AGENT_VERSION is already up to date (${{ steps.current.outputs.version }})"
+          echo "Triggering fresh no-cache docker-image.yml build for AGENT_VERSION=${LATEST_VERSION}..."
+          gh workflow run docker-image.yml \
+            -f "AGENT_VERSION=${LATEST_VERSION}" \
+            -f "no_cache=true"
+          echo "docker-image.yml workflow triggered successfully"
