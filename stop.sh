@@ -1,5 +1,5 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 # GitLab Runner Stop Script
 # Gracefully stops and removes all GitLab runner containers
@@ -20,13 +20,14 @@ echo "Found $CONTAINER_COUNT runner container(s)"
 echo ""
 
 # Stop each runner gracefully in parallel so multi-runner hosts finish within Spot termination windows
+STOP_TIMEOUT="${STOP_TIMEOUT:-90}"
 PIDS=()
 while IFS= read -r CONTAINER_NAME; do
   [ -z "$CONTAINER_NAME" ] && continue
   echo "Stopping $CONTAINER_NAME..."
   (
     # Try graceful shutdown first (runner will unregister itself via start.sh cleanup)
-    docker stop -t 30 "$CONTAINER_NAME" > /dev/null 2>&1 || true
+    docker stop -t "${STOP_TIMEOUT}" "$CONTAINER_NAME" > /dev/null 2>&1 || true
 
     # Remove the container
     docker rm "$CONTAINER_NAME" > /dev/null 2>&1 || true

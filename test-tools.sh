@@ -80,7 +80,7 @@ gitlab-runner --version
 git --version
 curl --version | head -n1
 wget --version | head -n1
-sudo -n true && echo "sudo: OK"
+sudo --version | head -n1 && echo "sudo: OK"
 echo "Base tools: OK"
 echo ""
 
