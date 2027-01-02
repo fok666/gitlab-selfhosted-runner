@@ -9,7 +9,7 @@
 FROM ubuntu:26.04 AS base
 
 ARG TARGETARCH
-ARG AGENT_VERSION=18.7.1
+ARG AGENT_VERSION=19.5.6
 
 LABEL org.opencontainers.image.source=https://github.com/fok666/gitlab-selfhosted-runner
 LABEL org.opencontainers.image.description="GitLab Self-Hosted Runner"
@@ -52,7 +52,8 @@ RUN echo "APT::Get::Assume-Yes \"true\";" > /etc/apt/apt.conf.d/90assumeyes \
     libfile-fcntllock-perl \
     libfile-fnmatch-perl \
     liblocale-gettext-perl \
-    && apt clean \
+    && apt-get upgrade -y \
+    && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
 # Install GitLab Runner - shared across ALL profiles
