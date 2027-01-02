@@ -16,6 +16,7 @@ concurrency:
 permissions:
   contents: read
   packages: read
+  id-token: write
 
 env:
   GHCR_IMAGE: ghcr.io/${{ github.repository }}
@@ -46,6 +47,9 @@ jobs:
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v4.1.4
 
       - name: Fetch all tags for profile from GitHub Packages
         id: fetch-tags
@@ -81,3 +85,13 @@ jobs:
           docker buildx imagetools create \
             -t "${{ env.DOCKERHUB_IMAGE }}:latest" \
             "${{ env.GHCR_IMAGE }}:latest-full"
+
+      - name: Sign Docker Hub multi-arch manifest with Cosign (keyless)
+        env:
+          IMAGE: ${{ env.DOCKERHUB_IMAGE }}
+          TAG: latest-${{ matrix.profile }}
+        run: |
+          DIGEST=$(docker buildx imagetools inspect --format '{{json .Manifest.Digest}}' "${IMAGE}:${TAG}" | tr -d '"')
+          if [ -n "${DIGEST}" ]; then
+            cosign sign --yes "${IMAGE}@${DIGEST}"
+          fi

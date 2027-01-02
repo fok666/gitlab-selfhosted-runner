@@ -1,5 +1,5 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 # AWS EC2 Spot Instance Termination Monitor
 # Monitors EC2 spot instance termination notices
@@ -7,20 +7,21 @@ set -e
 
 TOKEN_ENDPOINT='http://169.254.169.254/latest/api/token'
 METADATA_ENDPOINT='http://169.254.169.254/latest/meta-data/spot/instance-action'
-STOP_SCRIPT='/opt/stop.sh'
+STOP_SCRIPT="${STOP_SCRIPT:-/opt/stop.sh}"
+CURL_TIMEOUT="${CURL_TIMEOUT:-5}"
 
 echo "Checking for EC2 spot instance termination notice..."
 
 # Acquire IMDSv2 session token (falls back to IMDSv1 if unavailable)
-IMDS_TOKEN=$(curl -sf -X PUT "$TOKEN_ENDPOINT" \
+IMDS_TOKEN=$(curl -sf --connect-timeout 2 --max-time "${CURL_TIMEOUT}" -X PUT "$TOKEN_ENDPOINT" \
   -H "X-aws-ec2-metadata-token-ttl-seconds: 60" 2>/dev/null || echo "")
 
 # Query EC2 Instance Metadata Service for spot termination notice
 # Returns HTTP 404 if no termination notice is present
 if [ -n "$IMDS_TOKEN" ]; then
-  RESPONSE=$(curl -sf -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" "$METADATA_ENDPOINT" 2>/dev/null || echo "")
+  RESPONSE=$(curl -sf --connect-timeout 2 --max-time "${CURL_TIMEOUT}" -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" "$METADATA_ENDPOINT" 2>/dev/null || echo "")
 else
-  RESPONSE=$(curl -sf "$METADATA_ENDPOINT" 2>/dev/null || echo "")
+  RESPONSE=$(curl -sf --connect-timeout 2 --max-time "${CURL_TIMEOUT}" "$METADATA_ENDPOINT" 2>/dev/null || echo "")
 fi
 
 # Check if termination notice exists

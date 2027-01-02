@@ -60,6 +60,11 @@ RUN echo "APT::Get::Assume-Yes \"true\";" > /etc/apt/apt.conf.d/90assumeyes \
 WORKDIR /runner
 RUN RUNNER_ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") && \
     curl -fsSL "https://gitlab-runner-downloads.s3.amazonaws.com/v${AGENT_VERSION}/binaries/gitlab-runner-linux-${RUNNER_ARCH}" -o /usr/local/bin/gitlab-runner && \
+    curl -fsSL "https://gitlab-runner-downloads.s3.amazonaws.com/v${AGENT_VERSION}/release.sha256" -o /tmp/gitlab-runner.sha256 && \
+    EXPECTED_SHA=$(awk -v bin="binaries/gitlab-runner-linux-${RUNNER_ARCH}" '$2 == bin { print $1; exit }' /tmp/gitlab-runner.sha256) && \
+    test -n "${EXPECTED_SHA}" && \
+    echo "${EXPECTED_SHA}  /usr/local/bin/gitlab-runner" | sha256sum -c - && \
+    rm -f /tmp/gitlab-runner.sha256 && \
     chmod +x /usr/local/bin/gitlab-runner
 
 # ============================================================================
@@ -67,14 +72,16 @@ RUN RUNNER_ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64")
 # ============================================================================
 FROM base AS common
 
-ARG ALLOW_SUDO=true
+ARG ALLOW_SUDO=false
 
-# Install sudo
-# SECURITY NOTE: NOPASSWD:ALL is enabled by default for CI/CD automation compatibility.
-# Build with --build-arg ALLOW_SUDO=false to omit /etc/sudoers.d/runner for zero-sudo images.
+# Install sudo and create non-root runner user
+# SECURITY NOTE: Passwordless sudo is disabled by default for least privilege.
+# Build with --build-arg ALLOW_SUDO=true only if your CI workloads explicitly require sudo.
 RUN apt-get update && apt-get install -y --no-install-recommends sudo \
     && apt clean \
     && rm -rf /var/lib/apt/lists/* \
+    && useradd -m -d /home/runner -s /bin/bash runner \
+    && chown -R runner:runner /runner /home/runner \
     && if [ "$ALLOW_SUDO" = "true" ]; then \
         echo "runner ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/runner \
         && chmod 0440 /etc/sudoers.d/runner; \
@@ -93,7 +100,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         docker.io \
         jq \
     && apt clean \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && usermod -aG docker runner
 
 # Install YQ - https://github.com/mikefarah/yq
 RUN ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") && \
@@ -113,25 +121,32 @@ ARG TARGETARCH
 # Install Kubectl - https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/
 RUN ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") && \
     KUBECTL_VERSION=$(curl -fsSL https://dl.k8s.io/release/stable.txt) && \
-    curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${ARCH}/kubectl" -o kubectl \
-    && install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl \
-    && rm -f kubectl
+    curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${ARCH}/kubectl" -o kubectl && \
+    curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${ARCH}/kubectl.sha256" -o kubectl.sha256 && \
+    echo "$(cat kubectl.sha256)  kubectl" | sha256sum -c - && \
+    install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl && \
+    rm -f kubectl kubectl.sha256
 
 # Install Kubelogin https://github.com/Azure/kubelogin/releases
 RUN ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") && \
     KUBELOGIN_VERSION=$(curl -fsSI https://github.com/Azure/kubelogin/releases/latest | grep -i '^location:' | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+') && \
-    curl -fsSL "https://github.com/Azure/kubelogin/releases/download/v${KUBELOGIN_VERSION}/kubelogin-linux-${ARCH}.zip" -o kubelogin-linux-${ARCH}.zip \
-    && unzip -j kubelogin-linux-${ARCH}.zip \
-    && install -o root -g root -m 0755 kubelogin /usr/local/bin/kubelogin \
-    && rm -f kubelogin-linux-${ARCH}.zip kubelogin
+    curl -fsSL "https://github.com/Azure/kubelogin/releases/download/v${KUBELOGIN_VERSION}/kubelogin-linux-${ARCH}.zip" -o "kubelogin-linux-${ARCH}.zip" && \
+    curl -fsSL "https://github.com/Azure/kubelogin/releases/download/v${KUBELOGIN_VERSION}/kubelogin-linux-${ARCH}.zip.sha256" -o "kubelogin-linux-${ARCH}.zip.sha256" && \
+    sha256sum -c "kubelogin-linux-${ARCH}.zip.sha256" && \
+    unzip -j "kubelogin-linux-${ARCH}.zip" && \
+    install -o root -g root -m 0755 kubelogin /usr/local/bin/kubelogin && \
+    rm -f "kubelogin-linux-${ARCH}.zip" "kubelogin-linux-${ARCH}.zip.sha256" kubelogin
 
 # Install Kustomize https://kubectl.docs.kubernetes.io/installation/kustomize/
 RUN ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") && \
     KUSTOMIZE_VERSION=$(curl -fsSI https://github.com/kubernetes-sigs/kustomize/releases/latest | grep -i '^location:' | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+') && \
-    curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_linux_${ARCH}.tar.gz" -o /tmp/kustomize.tar.gz \
-    && tar -xzf /tmp/kustomize.tar.gz -C /tmp kustomize \
-    && install -o root -g root -m 0755 /tmp/kustomize /usr/local/bin/kustomize \
-    && rm -f /tmp/kustomize /tmp/kustomize.tar.gz
+    KUSTOMIZE_TAR="kustomize_v${KUSTOMIZE_VERSION}_linux_${ARCH}.tar.gz" && \
+    curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/${KUSTOMIZE_TAR}" -o "/tmp/${KUSTOMIZE_TAR}" && \
+    curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/checksums.txt" -o /tmp/kustomize-checksums.txt && \
+    (cd /tmp && grep " ${KUSTOMIZE_TAR}\$" /tmp/kustomize-checksums.txt | sha256sum -c -) && \
+    tar -xzf "/tmp/${KUSTOMIZE_TAR}" -C /tmp kustomize && \
+    install -o root -g root -m 0755 /tmp/kustomize /usr/local/bin/kustomize && \
+    rm -f /tmp/kustomize "/tmp/${KUSTOMIZE_TAR}" /tmp/kustomize-checksums.txt
 
 # Install HELM https://helm.sh/docs/intro/install/
 RUN curl -fsSL https://packages.buildkite.com/helm-linux/helm-debian/gpgkey | gpg --dearmor | tee /usr/share/keyrings/helm.gpg > /dev/null \
@@ -157,14 +172,18 @@ RUN AWS_ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "x86_64" || echo "aarch64")
     rm -rf awscliv2.zip aws
 
 # Install latest Azure CLI https://learn.microsoft.com/cli/azure/install-azure-cli-linux
+# Store CLI extensions in a shared directory so the non-root runner user can access them
+ENV AZURE_EXTENSION_DIR=/usr/local/share/azure-cli/cliextensions
 RUN curl -fsSL "https://aka.ms/InstallAzureCLIDeb" -o /tmp/install-azure-cli.sh \
     && bash /tmp/install-azure-cli.sh \
-    && rm /tmp/install-azure-cli.sh \
+    && rm -f /tmp/install-azure-cli.sh \
     && apt clean \
     && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p "${AZURE_EXTENSION_DIR}" \
     && az config set extension.use_dynamic_install=yes_without_prompt \
     && az extension add --name azure-devops \
-    && az extension add --name resource-graph
+    && az extension add --name resource-graph \
+    && chmod -R a+rX "${AZURE_EXTENSION_DIR}"
 
 # ============================================================================
 # Stage 4: IAC-TOOLS - Add IaC tools (60% of profiles)
@@ -262,8 +281,6 @@ RUN GLAB_ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") \
 FROM common AS minimal
 COPY --chmod=0755 ./start.sh /usr/local/bin/start.sh
 COPY --chmod=0755 ./test-tools.sh /usr/local/bin/test-tools.sh
-RUN useradd -m -d /home/runner runner \
-    && chown -R runner:runner /runner /home/runner
 USER runner
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["/bin/sh", "-c", "grep -q '^gitlab-runner$' /proc/[0-9]*/comm 2>/dev/null || exit 1"]
@@ -273,8 +290,6 @@ ENTRYPOINT [ "/usr/local/bin/start.sh" ]
 FROM k8s-tools AS k8s
 COPY --chmod=0755 ./start.sh /usr/local/bin/start.sh
 COPY --chmod=0755 ./test-tools.sh /usr/local/bin/test-tools.sh
-RUN useradd -m -d /home/runner runner \
-    && chown -R runner:runner /runner /home/runner
 USER runner
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["/bin/sh", "-c", "grep -q '^gitlab-runner$' /proc/[0-9]*/comm 2>/dev/null || exit 1"]
@@ -284,8 +299,6 @@ ENTRYPOINT [ "/usr/local/bin/start.sh" ]
 FROM iac-tools AS iac
 COPY --chmod=0755 ./start.sh /usr/local/bin/start.sh
 COPY --chmod=0755 ./test-tools.sh /usr/local/bin/test-tools.sh
-RUN useradd -m -d /home/runner runner \
-    && chown -R runner:runner /runner /home/runner
 USER runner
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["/bin/sh", "-c", "grep -q '^gitlab-runner$' /proc/[0-9]*/comm 2>/dev/null || exit 1"]
@@ -295,8 +308,6 @@ ENTRYPOINT [ "/usr/local/bin/start.sh" ]
 FROM pwsh-tools AS iac-pwsh
 COPY --chmod=0755 ./start.sh /usr/local/bin/start.sh
 COPY --chmod=0755 ./test-tools.sh /usr/local/bin/test-tools.sh
-RUN useradd -m -d /home/runner runner \
-    && chown -R runner:runner /runner /home/runner
 USER runner
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["/bin/sh", "-c", "grep -q '^gitlab-runner$' /proc/[0-9]*/comm 2>/dev/null || exit 1"]
@@ -306,8 +317,6 @@ ENTRYPOINT [ "/usr/local/bin/start.sh" ]
 FROM glab-cli-tools AS full
 COPY --chmod=0755 ./start.sh /usr/local/bin/start.sh
 COPY --chmod=0755 ./test-tools.sh /usr/local/bin/test-tools.sh
-RUN useradd -m -d /home/runner runner \
-    && chown -R runner:runner /runner /home/runner
 USER runner
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["/bin/sh", "-c", "grep -q '^gitlab-runner$' /proc/[0-9]*/comm 2>/dev/null || exit 1"]

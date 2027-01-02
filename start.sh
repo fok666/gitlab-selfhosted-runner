@@ -1,14 +1,14 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
-if [ -z "$GITLAB_URL" ]; then
+if [ -z "${GITLAB_URL:-}" ]; then
   echo 1>&2 "error: missing GITLAB_URL environment variable"
   exit 1
 fi
 
 TOKEN_CREATED=0
-if [ -z "$GITLAB_TOKEN_FILE" ]; then
-  if [ -z "$GITLAB_TOKEN" ]; then
+if [ -z "${GITLAB_TOKEN_FILE:-}" ]; then
+  if [ -z "${GITLAB_TOKEN:-}" ]; then
     echo 1>&2 "error: missing GITLAB_TOKEN environment variable"
     exit 1
   fi
@@ -86,7 +86,13 @@ fi
 
 print_header "2. Running GitLab Runner..."
 
-trap 'cleanup; exit 0' EXIT
+on_exit() {
+  local rc=$?
+  cleanup
+  exit "$rc"
+}
+
+trap on_exit EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
 

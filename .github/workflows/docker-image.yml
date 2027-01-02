@@ -189,7 +189,7 @@ jobs:
             fi
           ' -- "${{ matrix.profile }}"
 
-      - name: Run Trivy vulnerability scanner
+      - name: Run Trivy vulnerability scanner (SARIF report)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.REGISTRY_IMAGE }}:test-${{ matrix.profile }}-${{ matrix.platform }}
@@ -199,7 +199,6 @@ jobs:
           severity: 'HIGH,CRITICAL'
           scanners: 'vuln,secret'
           ignore-unfixed: true
-        continue-on-error: true
 
       - name: Upload Trivy results to GitHub Security
         uses: github/codeql-action/upload-sarif@v4
@@ -207,6 +206,16 @@ jobs:
         with:
           sarif_file: 'trivy-results-${{ matrix.profile }}-${{ matrix.platform }}.sarif'
         continue-on-error: true
+
+      - name: Fail on fixable CRITICAL vulnerabilities or secrets
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY_IMAGE }}:test-${{ matrix.profile }}-${{ matrix.platform }}
+          format: 'table'
+          exit-code: '1'
+          severity: 'CRITICAL'
+          scanners: 'vuln,secret'
+          ignore-unfixed: true
 
       - name: Clean up disk space
         if: always()
